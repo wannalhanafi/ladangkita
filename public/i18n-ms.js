@@ -1228,5 +1228,7 @@ window.LK_MS = {
 "RM each": "RM sebiji",
 "Someone": "Seseorang",
 "spent {0}": "membelanjakan {0}",
-"pool paid {0}": "tabung membayar {0}"
+"pool paid {0}": "tabung membayar {0}",
+"Rename file": "Tukar nama fail",
+"File name": "Nama fail"
 };

@@ -1457,22 +1457,36 @@
 
   // ---------- photos and receipts ----------
   const urlCache = new Map();
+  // the name shown for a photo/receipt: the file's own name, or the kind for files saved before names were kept
+  const attName = (a) => a.file_name || a.kind;
+  const attDay = (a) => { const d = a.created_at ? new Date(a.created_at) : null; return d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : today(); };
   function attachBox(entity, id, title = 'Photos & receipts') {
     const box = h('div', { class: 'card' });
     const draw = () => {
       const list = D.atts.filter((a) => a.entity === entity && a.entity_id === id);
-      const grid = h('div', { class: 'thumbs' }, list.map((a) => {
+      const grid = h('div', { class: 'files' }, list.map((a) => {
         const isPdf = /\.pdf$/i.test(a.storage_path);
-        const link = h('a', { class: 'thumb' + (isPdf ? ' doc' : ''), target: '_blank', rel: 'noopener', href: urlCache.get(a.storage_path) || '#', 'aria-label': `${a.kind}, open` },
-          isPdf ? h('span', {}, 'PDF') : h('img', { alt: a.kind, loading: 'lazy', src: urlCache.get(a.storage_path) || null }), h('small', {}, a.kind));
+        const url = urlCache.get(a.storage_path) || '#';
+        const name = attName(a);
         const canDel = D.isAdmin || a.created_by === D.me.id;
-        return h('div', { class: 'thumb-wrap' }, link, canDel ? h('button', { class: 'thumb-x', type: 'button', 'aria-label': 'Remove', onclick: async () => {
-          if (!window.confirm('Remove this ' + a.kind.toLowerCase() + '?')) return;
-          await sb.storage.from('files').remove([a.storage_path]);
-          const { error } = await sb.from('attachments').delete().eq('id', a.id);
-          if (error) return toast(friendly(error));
-          D.atts = D.atts.filter((x) => x.id !== a.id); draw();
-        } }, '×') : null);
+        return h('div', { class: 'file-row' },
+          h('a', { class: 'file-open', target: '_blank', rel: 'noopener', href: url, 'aria-label': `${a.kind}, open` },
+            isPdf ? h('span', { class: 'doc-ico' }, 'PDF') : h('img', { class: 'file-img', alt: a.kind, loading: 'lazy', src: urlCache.get(a.storage_path) || null }),
+            h('span', { class: 'file-name' }, a.file_name ? h('b', { 'data-notr': '' }, name) : h('b', {}, name), h('small', { class: 'muted' }, a.kind, ' · ', dstr(attDay(a))))),
+          canDel ? h('button', { class: 'file-btn', type: 'button', 'aria-label': 'Rename', title: 'Rename', onclick: () => {
+            openSheet('Rename file', [{ key: 'file_name', label: 'File name', value: a.file_name || '', required: true }], async (v) => {
+              const nm = String(v.file_name).trim().slice(0, 200);
+              await commit([{ op: 'update', table: 'attachments', values: { file_name: nm }, eq: { id: a.id } }], 'Saved', { reload: false, label: 'Rename file' });
+              a.file_name = nm; draw();
+            }, 'Save', false, true);
+          } }, '✎') : null,
+          canDel ? h('button', { class: 'file-btn', type: 'button', 'aria-label': 'Remove', title: 'Remove', onclick: async () => {
+            if (!window.confirm('Remove this ' + a.kind.toLowerCase() + '?')) return;
+            await sb.storage.from('files').remove([a.storage_path]);
+            const { error } = await sb.from('attachments').delete().eq('id', a.id);
+            if (error) return toast(friendly(error));
+            D.atts = D.atts.filter((x) => x.id !== a.id); draw();
+          } }, '×') : null);
       }));
       const status = h('small', { class: 'muted' });
       const picker = (label, kind, accept) => {
@@ -1516,9 +1530,11 @@
     }
     if (blob.size > 10 * 1024 * 1024) throw new Error('This file is over 10 MB. Please pick a smaller one.');
     const path = `${D.plantation.id}/${entity}/${id}/${uuid()}.${ext}`;
+    const base = String(file.name || '').replace(/\.[^.]*$/, '').trim();
+    const file_name = base && !/^image$/i.test(base) ? `${base}.${ext}`.slice(0, 200) : null;
     urlCache.set(path, URL.createObjectURL(blob));
     await commit([{ op: 'upload', path, blob, type },
-      { op: 'insert', table: 'attachments', rows: [{ id: uuid(), plantation_id: D.plantation.id, entity, entity_id: id, kind, storage_path: path, bytes: blob.size, created_by: D.me.id }] }],
+      { op: 'insert', table: 'attachments', rows: [{ id: uuid(), plantation_id: D.plantation.id, entity, entity_id: id, kind, storage_path: path, file_name, bytes: blob.size, created_by: D.me.id }] }],
       null, { reload: false, label: `${kind} on ${entity}` });
   }
   async function shrink(file, max) {
