@@ -55,7 +55,7 @@
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let n;
     while ((n = w.nextNode())) {
-      if (n.nodeType === 1) { if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE' || n.tagName === 'TEXTAREA') continue; doAttr(n); }
+      if (n.nodeType === 1) { if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE') continue; doAttr(n); }
       else if (n.parentElement && !n.parentElement.closest('[data-notr],textarea,script,style')) { const t = T(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
     }
   }
@@ -217,7 +217,7 @@
     const me = mine.data[0];
     const p = me.plantation_id;
     const q = (t, sel = '*') => sb.from(t).select(sel).eq('plantation_id', p);
-    const [pl, members, priv, blocks, batches, bb, jobs, jb, receipts, uses, grants, agencies, alerts, cats, contractors, pays, pj, atts, settings, buyers, picks, pkb, rcs, rp, expenses, claims, ce, purchases, aa, reports, templates, marks, areq] = await Promise.all([
+    const [pl, members, priv, blocks, batches, bb, jobs, jb, receipts, uses, grants, agencies, alerts, cats, contractors, pays, pj, atts, settings, buyers, picks, pkb, rcs, rp, expenses, claims, ce, purchases, aa, reports, templates, marks, areq, caps] = await Promise.all([
       sb.from('plantations').select('*').eq('id', p).single(),
       q('members').order('created_at'),
       q('member_private'),
@@ -250,9 +250,10 @@
       q('reports').order('created_at', { ascending: false }),
       q('crop_templates'),
       q('map_marks'),
-      q('agency_requirements')
+      q('agency_requirements'),
+      q('capital_payments')
     ]);
-    const all = [pl, members, priv, blocks, batches, bb, jobs, jb, receipts, uses, grants, agencies, alerts, cats, contractors, pays, pj, atts, settings, buyers, picks, pkb, rcs, rp, expenses, claims, ce, purchases, aa, reports, templates, marks, areq];
+    const all = [pl, members, priv, blocks, batches, bb, jobs, jb, receipts, uses, grants, agencies, alerts, cats, contractors, pays, pj, atts, settings, buyers, picks, pkb, rcs, rp, expenses, claims, ce, purchases, aa, reports, templates, marks, areq, caps];
     const bad = all.find((r) => r.error);
     if (bad) throw bad.error;
     return {
@@ -262,7 +263,7 @@
       receipts: receipts.data, uses: uses.data, grants: grants.data, agencies: agencies.data, alerts: alerts.data,
       cats: cats.data, contractors: contractors.data, pays: pays.data, pj: pj.data, atts: atts.data, settings: settings.data || {},
       buyers: buyers.data, picks: picks.data, pkb: pkb.data, rcs: rcs.data, rp: rp.data,
-      expenses: expenses.data, claims: claims.data, ce: ce.data, purchases: purchases.data, aa: aa.data, reports: reports.data, templates: templates.data, marks: marks.data, areq: areq.data,
+      expenses: expenses.data, claims: claims.data, ce: ce.data, purchases: purchases.data, aa: aa.data, reports: reports.data, templates: templates.data, marks: marks.data, areq: areq.data, caps: caps.data,
       savedAt: new Date().toISOString()
     };
   }
@@ -428,7 +429,7 @@
     const hash = decodeURIComponent(location.hash.slice(1));
     const [name, arg] = hash.split(/-(.+)/);
     const page = PAGES[name] || (!name && wide() ? PAGES.dashboard : PAGES.home);
-    const tab = (name === 'dashboard' || (!name && wide())) ? 'dashboard' : !name ? 'home' : TABS[name] || { home: 'home', mark: 'map', agency: '', grant: '', mat: '', p: 'status', job: 'jobs', pay: 'jobs', pick: 'sales', rc: 'sales', ex: 'exp', cl: 'exp', buy: 'finance' }[name] || '';
+    const tab = (name === 'dashboard' || (!name && wide())) ? 'dashboard' : !name ? 'home' : TABS[name] || { home: 'home', mark: 'map', agency: '', grant: '', mat: '', p: 'status', job: 'jobs', pay: 'jobs', pick: 'sales', rc: 'sales', ex: 'exp', cl: 'exp', buy: 'finance', cap: '' }[name] || '';
     for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.tab === tab);
     const root = $('v-app');
     root.replaceChildren();
@@ -694,14 +695,72 @@
       const draw = () => {
         box.replaceChildren(
           h('div', { class: 'kv wide' }, h('div', { class: 'sec in' }, h('div', { class: 'h' }, 'Private details'), pv ? h('button', { class: 'btn link', type: 'button', onclick: () => { shown.v = !shown.v; draw(); } }, shown.v ? 'Hide' : 'Show') : null)),
-          pv ? [kv('Full name (as in IC)', pv.full_name, true), kv('IC number', shown.v ? pv.ic_no : mask(pv.ic_no)), kv('Next of kin', pv.next_of_kin),
+          ...(pv ? [kv('Full name (as in IC)', pv.full_name, true), kv('IC number', shown.v ? pv.ic_no : mask(pv.ic_no)), kv('Next of kin', pv.next_of_kin),
             kv('Bank', pv.bank_name), kv('Account holder', pv.account_holder), kv('Account number', shown.v ? pv.account_no : mask(pv.account_no), true), kv('Address', pv.address, true)]
-            : h('p', { class: 'muted kv wide' }, 'No IC or bank details yet. They are needed later to pay profit shares and claims.'));
+            : [h('p', { class: 'muted kv wide' }, 'No IC or bank details yet. They are needed later to pay profit shares and claims.')]));
       };
       draw();
       root.append(box);
     }
+    root.append(capitalBox(m));
     if (canEdit) root.append(h('button', { class: 'btn primary', type: 'button', onclick: () => editPartner(m) }, self && !D.isAdmin ? 'Edit my details' : 'Edit partner'));
+  };
+
+  // ---------- capital payments (each sum a partner pays into the pool) ----------
+  const CAP_METHODS = ['Bank transfer', 'Cash', 'Cheque', 'DuitNow / QR', 'Other'];
+  const nextCP = () => 'CP-' + String((D.caps || []).reduce((mx, x) => Math.max(mx, parseInt(String(x.ref).replace(/\D/g, ''), 10) || 0), 0) + 1).padStart(3, '0');
+  const capsOf = (mid) => (D.caps || []).filter((c) => c.member_id === mid).sort((a, b) => String(b.paid_on).localeCompare(String(a.paid_on)) || b.ref.localeCompare(a.ref));
+  function capitalBox(m) {
+    const list = capsOf(m.id);
+    const box = h('div', {});
+    box.append(sec('Capital payments', list.length ? xpBtn(SPEC.capital(m), `Capital payments · ${m.display_name}`) : null));
+    box.append(card(list.length ? [
+      ...list.map((c) => { const n = D.atts.filter((a) => a.entity === 'capital' && a.entity_id === c.id).length;
+        return linkRow('#cap-' + c.ref, `${dstr(c.paid_on)} · ${c.method || 'Method not set'}`, [c.ref, n ? `${n} receipt(s)` : 'no receipt yet', c.note].filter(Boolean).join(' · '), rm(c.amount)); }),
+      h('div', { class: 'trow total' }, h('span', { class: 'lmain' }, h('b', {}, 'Total capital paid in')), h('b', {}, rm(m.capital)))
+    ] : h('p', { class: 'muted' }, 'No capital payments recorded yet.')));
+    if (D.isAdmin) box.append(h('button', { class: 'btn gold', type: 'button', onclick: () => capitalForm(null, m.id) }, '+ Record a capital payment'));
+    return box;
+  }
+  function capitalForm(c, memberId) {
+    const act = D.members.filter((x) => x.active || x.id === (c?.member_id || memberId));
+    openSheet(c ? `Edit ${c.ref}` : 'Record a capital payment', [
+      { key: 'member_id', label: 'Partner', type: 'select', value: c?.member_id || memberId || D.me.id, options: act.map((x) => [x.id, x.display_name]) },
+      { key: 'amount', label: 'Amount (RM)', type: 'number', mode: 'decimal', required: true, value: c?.amount ?? '', ph: '0.00' },
+      { key: 'paid_on', label: 'Date paid', type: 'date', required: true, value: c?.paid_on || today() },
+      { key: 'method', label: 'How it was paid', type: 'select', value: c?.method || 'Bank transfer', options: CAP_METHODS.map((x) => [x, x]) },
+      { key: 'note', label: 'Note', type: 'textarea', value: c?.note, ph: 'e.g. Bank ref, which account it went into' },
+      { type: 'note', label: c ? 'Capital paid in and every partner\'s share are recalculated from these payments.' : 'Then add the bank slip or receipt on the next screen. Capital paid in and every partner\'s share are recalculated.' }
+    ], async (v) => {
+      if (!(v.amount > 0)) throw new Error('The amount must be more than ' + rm(0) + '.');
+      const row = { member_id: v.member_id, amount: Math.round(v.amount * 100) / 100, paid_on: v.paid_on, method: v.method, note: v.note || null };
+      let ref = c?.ref;
+      if (c) { const { error } = await sb.from('capital_payments').update(row).eq('id', c.id); if (error) throw error; }
+      else { ref = nextCP(); const { error } = await sb.from('capital_payments').insert({ ...row, plantation_id: D.plantation.id, ref, created_by: D.me.id }); if (error) throw error; }
+      location.hash = '#cap-' + ref;
+      await refresh(c ? 'Saved' : 'Capital payment recorded');
+    }, c ? 'Save' : 'Record payment');
+  }
+  PAGES.cap = (root, ref) => {
+    const c = (D.caps || []).find((x) => x.ref === ref);
+    if (!c) { location.hash = '#partners'; return; }
+    const m = D.members.find((x) => x.id === c.member_id);
+    setHead(`${c.ref} · Capital payment`, `${m ? m.display_name : ''} · ${rm(c.amount)}`, [m ? m.display_name : 'Partners', m ? '#partner-' + m.id : '#partners']);
+    const by = D.members.find((x) => x.id === c.created_by);
+    root.append(h('div', { class: 'card kvs' },
+      kv('Partner', m ? h('a', { href: '#partner-' + m.id }, m.display_name) : '—'), kv('Amount', rm(c.amount)),
+      kv('Date paid', dstr(c.paid_on)), kv('How it was paid', c.method),
+      kv('Note', c.note, true), kv('Recorded by', by ? `${by.display_name} · ${dstr(c.created_at)}` : dstr(c.created_at), true)));
+    if (D.isAdmin) root.append(h('button', { class: 'btn ghost', type: 'button', onclick: () => capitalForm(c) }, 'Edit this payment'));
+    root.append(attachBox('capital', c.id, 'Bank slip & receipt'));
+    if (D.isAdmin) root.append(h('button', { class: 'btn link danger-t', type: 'button', onclick: () => openSheet(`Delete ${c.ref}?`, [{ type: 'note', label: `${rm(c.amount)} is taken off ${m ? m.display_name : 'this partner'}'s capital, with its receipts. This cannot be undone.` }], async () => {
+      const paths = D.atts.filter((a) => a.entity === 'capital' && a.entity_id === c.id).map((a) => a.storage_path);
+      if (paths.length) await sb.storage.from('files').remove(paths);
+      await sb.from('attachments').delete().eq('entity', 'capital').eq('entity_id', c.id);
+      const { error } = await sb.from('capital_payments').delete().eq('id', c.id);
+      if (error) throw error;
+      location.hash = m ? '#partner-' + m.id : '#partners'; await refresh('Capital payment deleted');
+    }, 'Delete', true) }, 'Delete this payment'));
   };
 
   function editPartner(m) {
@@ -716,7 +775,7 @@
     ];
     if (D.isAdmin) {
       fields.push(
-        { key: 'capital', label: 'Capital paid in (RM)', type: 'number', mode: 'decimal', value: m?.capital ?? '' , ph: '0.00' },
+        isNew ? { key: 'capital', label: 'First capital payment (RM)', type: 'number', mode: 'decimal', ph: '0.00', note: 'Optional. Recorded as a capital payment dated today; add more on the partner page.' } : null,
         { key: 'joined_on', label: 'Joined on', type: 'date', value: m?.joined_on || (isNew ? today() : '') },
         { key: 'role', label: 'Role', type: 'select', value: m?.role || 'partner', options: [['partner', 'Partner'], ['admin', 'Admin partner (can add partners, change capital)']] });
       if (!isNew && !self) fields.push({ key: 'active', label: 'Status', type: 'select', value: String(m.active), options: [['true', 'Active'], ['false', 'Inactive (left the partnership)']] });
@@ -736,7 +795,7 @@
       const pk = ['full_name', 'ic_no', 'address', 'bank_name', 'account_holder', 'account_no', 'next_of_kin'];
       const row = { display_name: v.display_name, email: String(v.email).toLowerCase(), phone: v.phone };
       if (D.isAdmin) {
-        row.capital = v.capital ?? 0; row.joined_on = v.joined_on; row.role = v.role;
+        row.joined_on = v.joined_on; row.role = v.role;
         if ('active' in v && v.active != null) row.active = v.active === 'true';
         if (self && row.role !== 'admin' && !D.members.some((x) => x.id !== m.id && x.active && x.role === 'admin')) throw new Error('You are the only admin partner. Make another partner admin first.');
       }
@@ -745,6 +804,10 @@
         const { data, error } = await sb.from('members').insert({ ...row, plantation_id: D.plantation.id }).select('id').single();
         if (error) throw error;
         id = data.id;
+        if (v.capital > 0) {
+          const { error: ce } = await sb.from('capital_payments').insert({ plantation_id: D.plantation.id, ref: nextCP(), member_id: id, paid_on: today(), amount: v.capital, created_by: D.me.id });
+          if (ce) throw ce;
+        }
       } else {
         const { error } = await sb.from('members').update(row).eq('id', id);
         if (error) throw error;
@@ -1055,13 +1118,17 @@
 
   SETTINGS.cats = (root) => {
     setHead('Cost categories', 'Every cost is filed under one category', back);
+    if (D.isAdmin) root.append(h('p', { class: 'muted small' }, 'Tap a category to rename it. Its jobs and purchases follow the new name.'));
     root.append(h('p', { class: 'muted small' }, h('b', {}, 'Beli'), ' = things bought, ', h('b', {}, 'Upah'), ' = paid work (used for Jobs), ', h('b', {}, 'Lain'), ' = everything else. Finance shows the money by these categories.'));
     const usedBy = (name) => D.jobs.filter((j) => j.category === name).length + D.purchases.filter((p) => p.category === name).length;
     for (const [g, title] of [['Beli', 'Beli (bought)'], ['Upah', 'Upah (paid work)'], ['Lain', 'Lain (other)']]) {
       const items = D.cats.filter((c) => c.grp === g).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
       root.append(sec(title));
-      root.append(card(items.length ? items.map((c) => { const n = usedBy(c.name); return h('div', { class: 'trow' }, h('span', { class: 'lmain' }, h('b', {}, c.name), n ? h('small', {}, `used ${n} time(s)`) : null),
+      root.append(card(items.length ? items.map((c) => { const n = usedBy(c.name); const fixed = CAT_FIXED.includes(c.name); return h('div', { class: 'trow' },
+        D.isAdmin && !fixed ? h('button', { type: 'button', class: 'lmain linkish', 'aria-label': `Edit ${c.name}`, onclick: () => catForm(c, n) }, h('b', {}, c.name, ' ', h('span', { class: 'edit-ico', 'aria-hidden': 'true' }, '✎')), n ? h('small', {}, `used ${n} time(s)`) : null)
+          : h('span', { class: 'lmain' }, h('b', {}, c.name), h('small', {}, [n ? `used ${n} time(s)` : null, fixed ? 'used by the app, cannot be renamed' : null].filter(Boolean).join(' · ') || null)),
         D.isAdmin ? h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${c.name}`, onclick: () => {
+          if (fixed) return toast(`${c.name} is used by the app itself, so it can't be removed.`);
           if (n) return toast(`${c.name} is used ${n} time(s), so it can't be removed.`);
           openSheet(`Remove ${c.name}?`, [{ type: 'note', label: 'It will no longer be offered when recording costs.' }], async () => { const { error } = await sb.from('cost_categories').delete().eq('id', c.id); if (error) throw error; await refresh('Category removed'); }, 'Remove', true);
         } }, '×') : null); }) : h('p', { class: 'muted' }, 'None.')));
@@ -1077,6 +1144,24 @@
       await refresh('Category added');
     }, 'Add') }, '+ Add a category'));
   };
+
+  const CAT_FIXED = ['Upah Lain-lain', 'Perbelanjaan Rakan Kongsi'];
+  function catForm(c, n) {
+    openSheet(`Edit ${c.name}`, [
+      { key: 'name', label: 'Name', required: true, value: c.name },
+      n ? { type: 'note', label: `Used ${n} time(s). Those jobs and purchases are renamed with it. The group stays ${c.grp} because it is already used.` }
+        : { key: 'grp', label: 'Group', type: 'select', value: c.grp, options: [['Beli', 'Beli (bought)'], ['Upah', 'Upah (paid work)'], ['Lain', 'Lain (other)']] }
+    ], async (v) => {
+      const name = String(v.name).trim();
+      const grp = v.grp || c.grp;
+      if (D.cats.some((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())) throw new Error('That category already exists.');
+      if (name === c.name && grp === c.grp) return;
+      const { error } = await sb.rpc('rename_cost_category', { p_id: c.id, p_name: name, p_grp: grp });
+      if (error) throw error;
+      if (spendOpen === c.name) spendOpen = name;
+      await refresh('Category saved');
+    }, 'Save');
+  }
 
   let partyTab = 'c';
   const BUYER_TYPES = ['Wholesaler', 'Retailer', 'Factory', 'Exporter', 'Market stall', 'Individual'];
@@ -1985,6 +2070,16 @@
     return box;
   }
 
+  // every cost counted in one category, newest first (same rules as money())
+  let spendOpen = null;
+  function costItems(cat) {
+    const out = [];
+    for (const p of D.purchases) if (p.category === cat && Number(p.amount)) out.push({ d: p.purchased_on || '', amt: Number(p.amount), href: '#buy-' + p.ref, what: p.item || p.category, sub: [p.ref, p.purchased_on ? dstr(p.purchased_on) : p.date_note, p.supplier, p.paid_by && p.paid_by !== 'From the pool' ? 'paid by ' + p.paid_by : null].filter(Boolean).join(' · ') });
+    for (const j of D.jobs) if (j.category === cat && jobCost(j)) out.push({ d: j.start_on || '', amt: jobCost(j), href: '#job-' + j.ref, what: j.products || j.other_note || j.category, sub: [j.ref, j.start_on ? dstr(j.start_on) : j.date_note, j.contractor_name, j.status].filter(Boolean).join(' · ') });
+    if (cat === 'Perbelanjaan Rakan Kongsi') for (const e of D.expenses) if (Number(e.amount)) out.push({ d: e.spent_on || '', amt: Number(e.amount), href: '#ex-' + e.ref, what: e.what || e.type, sub: [e.ref, dstr(e.spent_on), exWho(e)].filter(Boolean).join(' · ') });
+    return out.sort((a, b) => String(b.d).localeCompare(String(a.d)));
+  }
+
   PAGES.finance = (root) => {
     setHead('Finance', `${D.plantation.name} · capital, costs and sales`);
     const M = money();
@@ -2019,8 +2114,21 @@
 
     root.append(sec('Where the money went', xpBtn(SPEC.spend, 'Where the money went')));
     const cats = Object.entries(M.by).sort((a, b) => b[1] - a[1]);
-    root.append(card(cats.length ? cats.map(([k, v]) => h('div', { class: 'spend' }, h('div', { class: 'spend-top' }, h('span', {}, k), h('b', {}, rm(v))), h('div', { class: 'spend-track' }, h('div', { class: 'spend-bar', style: `width:${Math.max(1, v / M.spent * 100)}%` }))))
-      : h('p', { class: 'muted' }, 'No costs entered yet. Enter prices on the purchases above and costs on each job.')));
+    const spendCard = h('div', { class: 'card' });
+    const drawSpend = () => spendCard.replaceChildren(...(cats.length ? cats.map(([k, v]) => {
+      const open = spendOpen === k;
+      const items = open ? costItems(k) : [];
+      return h('div', { class: 'spend' + (open ? ' open' : '') },
+        h('button', { type: 'button', class: 'spend-btn', 'aria-expanded': String(open), onclick: () => { spendOpen = open ? null : k; drawSpend(); } },
+          h('span', { class: 'spend-top' }, h('span', {}, h('span', { class: 'spend-chev', 'aria-hidden': 'true' }, open ? '▾' : '▸'), ' ', k), h('b', {}, rm(v))),
+          h('span', { class: 'spend-track' }, h('span', { class: 'spend-bar', style: `width:${Math.max(1, v / M.spent * 100)}%` }))),
+        open ? h('div', { class: 'spend-list' },
+          items.map((x) => h('a', { class: 'spend-item', href: x.href }, h('span', { class: 'lmain' }, h('b', {}, x.what), h('small', {}, x.sub)), h('span', { class: 'num' }, rm(x.amt)))),
+          h('div', { class: 'spend-item total' }, h('span', { class: 'lmain' }, h('b', {}, `${items.length} record(s)`)), h('b', { class: 'num' }, rm(v)))) : null);
+    }) : [h('p', { class: 'muted' }, 'No costs entered yet. Enter prices on the purchases above and costs on each job.')]));
+    drawSpend();
+    root.append(spendCard);
+    if (cats.length) root.append(h('p', { class: 'muted small foot' }, 'Tap a category to see the purchases, jobs and expenses in it.'));
     if (!M.sales) root.append(h('div', { class: 'card note' }, h('p', {}, 'No sales yet. Harvest sales show here as soon as picks are recorded in Sales.')));
   };
 
@@ -2326,6 +2434,9 @@
       rows: list.map((c) => [c.ref, memberName(c.member_id), dstr(c.submitted_on), D.ce.filter((x) => x.claim_id === c.id).map((x) => D.expenses.find((e) => e.id === x.expense_id)?.ref).filter(Boolean).join(', '), c.status, c.paid_on ? dstr(c.paid_on) : '', c.paid_by ? memberName(c.paid_by) : '', Number(c.amount)]),
       foot: ['Total', '', '', '', '', '', '', list.reduce((s, c) => s + Number(c.amount || 0), 0)] }),
     claimOne: (c) => { const es = D.ce.filter((x) => x.claim_id === c.id).map((x) => D.expenses.find((e) => e.id === x.expense_id)).filter(Boolean); const sp = SPEC.expenses(es, `Claim ${c.ref} · ${memberName(c.member_id)}`); sp.sub = `Claimed ${dstr(c.submitted_on)} · ${c.status === 'Paid' ? `paid ${dstr(c.paid_on)} by ${memberName(c.paid_by)}` : 'not paid yet'}${c.note ? ' · ' + c.note : ''}`; return sp; },
+    capital: (m) => () => { const list = (D.caps || []).filter((c) => !m || c.member_id === m.id).sort((a, b) => String(a.paid_on).localeCompare(String(b.paid_on)) || a.ref.localeCompare(b.ref)); const who = (id) => D.members.find((x) => x.id === id)?.display_name || '';
+      return { title: m ? `Capital payments · ${m.display_name}` : 'Capital payments', sheet: 'Capital payments', cols: [{ h: 'Ref', t: 'text', w: 9 }, { h: 'Date', t: 'text', w: 14 }, { h: 'Partner', t: 'text', w: 18 }, { h: 'How paid', t: 'text', w: 16 }, { h: 'Note', t: 'text', w: 30 }, { h: 'RM', t: 'money' }],
+        rows: list.map((c) => [c.ref, dstr(c.paid_on), who(c.member_id), c.method || '', c.note || '', Number(c.amount)]), foot: ['Total', '', '', '', '', list.reduce((t, c) => t + Number(c.amount), 0)] }; },
     purchases: () => { const list = [...D.purchases].sort((a, b) => a.ref.localeCompare(b.ref)); return { title: 'Purchases', sheet: 'Purchases', cols: [{ h: 'Ref', t: 'text', w: 9 }, { h: 'Date', t: 'text', w: 14 }, { h: 'Category', t: 'text', w: 18 }, { h: 'Item', t: 'text', w: 22 }, { h: 'From', t: 'text', w: 20 }, { h: 'For', t: 'text', w: 12 }, { h: 'Paid by', t: 'text', w: 14 }, { h: 'RM', t: 'money' }],
       rows: list.map((p) => [p.ref, p.purchased_on ? dstr(p.purchased_on) : p.date_note || '', p.category, p.item || '', p.supplier || '', p.for_batches || '', p.paid_by, p.amount != null ? Number(p.amount) : 'price to enter']),
       foot: ['Total', '', '', '', '', '', '', list.reduce((s, p) => s + Number(p.amount || 0), 0)] }; },
@@ -2346,7 +2457,7 @@
         cols: [{ h: 'No.', t: 'int' }, { h: 'Type', t: 'text', w: 9 }, { h: 'Note', t: 'text', w: 36 }, { h: 'Where', t: 'text', w: 26 }, { h: 'Added by', t: 'text', w: 14 }, { h: 'Added', t: 'text', w: 12 }, { h: 'GPS', t: 'text', w: 22 }],
         rows: ms.map((m, i) => [i + 1, m.type, m.note || '', markWhere(m, cols), m.created_by ? memberName(m.created_by) : '', m.created_at ? dstr(String(m.created_at).slice(0, 10)) : '', m.lat != null ? `${m.lat}, ${m.lng}` : '']) }; }
   };
-  const fullReport = () => [SPEC.finance(), SPEC.spend(), SPEC.keyDates(), SPEC.contractors(), SPEC.jobs(sortJobs(D.jobs)), SPEC.payments(D.pays), SPEC.buyers(), SPEC.picks(sortPicks(D.picks)), SPEC.receipts(D.rcs), SPEC.partnersExp(), SPEC.expenses(sortEx(D.expenses)), SPEC.claims(D.claims), SPEC.purchases(), SPEC.grants(), SPEC.material(), SPEC.alerts(), SPEC.marks()];
+  const fullReport = () => [SPEC.finance(), SPEC.capital(null)(), SPEC.spend(), SPEC.keyDates(), SPEC.contractors(), SPEC.jobs(sortJobs(D.jobs)), SPEC.payments(D.pays), SPEC.buyers(), SPEC.picks(sortPicks(D.picks)), SPEC.receipts(D.rcs), SPEC.partnersExp(), SPEC.expenses(sortEx(D.expenses)), SPEC.claims(D.claims), SPEC.purchases(), SPEC.grants(), SPEC.material(), SPEC.alerts(), SPEC.marks()];
 
   // ---------- Reports page ----------
   async function reloadReports() { const { data } = await sb.from('reports').select('*').eq('plantation_id', D.plantation.id).order('created_at', { ascending: false }); if (data) D.reports = data; if (location.hash === '#reports' && $('sheet-wrap').hidden) route(); }
@@ -2476,7 +2587,7 @@
     const owedToUs = D.picks.filter((k) => !pickRc(k)).reduce((s, k) => s + pickAmt(k), 0);
     root.append(h('div', { class: 'dash-actions' },
       h('button', { class: 'btn gold', type: 'button', onclick: () => exportSheet(fullReport, 'Full report') }, 'Download full report (Excel / PDF)'),
-      D.isAdmin ? h('button', { class: 'btn ghost', type: 'button', onclick: topUpForm }, 'Add capital top-up') : null));
+      D.isAdmin ? h('button', { class: 'btn ghost', type: 'button', onclick: () => capitalForm(null, D.me.id) }, 'Record a capital payment') : null));
     root.append(alertPanel());
     const tile = (l, v, s, href, tone) => h('a', { class: 'kpi' + (tone ? ' ' + tone : ''), href }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v), s ? h('div', { class: 's' }, s) : null);
     root.append(h('div', { class: 'kpis dash-kpis' },
@@ -2586,21 +2697,6 @@
     col2.append(sec('Recent activity'));
     col2.append(card(recent.length ? recent.map((e) => h('a', { class: 'trow act', href: e[3] }, h('span', { class: 'lmain' }, h('b', {}, `${e[1] || T('Someone')} ${T(e[2])}`), h('small', {}, ago(e[0]))))) : h('p', { class: 'muted' }, 'Nothing recorded in the app yet. New jobs, harvests, payments, expenses and alerts will show here.')));
   };
-
-  function topUpForm() {
-    const act = D.members.filter((m) => m.active);
-    openSheet('Add capital top-up', [
-      { key: 'member', label: 'Partner', type: 'select', value: D.me.id, options: act.map((m) => [m.id, `${m.display_name} (now ${rm(m.capital)})`]) },
-      { key: 'amount', label: 'Top-up amount (RM)', type: 'number', mode: 'decimal', required: true, ph: '0.00' },
-      { type: 'note', label: 'This adds to the partner\'s capital paid in, so everyone\'s share is recalculated. Keep the bank slip as a receipt.' }
-    ], async (v) => {
-      if (!(v.amount > 0)) throw new Error('The amount must be more than ' + rm(0) + '.');
-      const m = act.find((x) => x.id === v.member);
-      const { error } = await sb.from('members').update({ capital: Math.round((Number(m.capital || 0) + v.amount) * 100) / 100 }).eq('id', m.id);
-      if (error) throw error;
-      await refresh(`Capital for ${m.display_name} is now ${rm(Number(m.capital || 0) + v.amount)}`);
-    }, 'Add top-up');
-  }
 
   function cropForm(t) {
     openSheet(t ? `Rename ${t.variety}` : 'Add a variety', [

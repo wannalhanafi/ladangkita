@@ -70,3 +70,52 @@ spent {0}	membelanjakan {0}
 pool paid {0}	tabung membayar {0}
 Rename file	Tukar nama fail
 File name	Nama fail
+Capital payments	Bayaran modal
+Capital payments · {0}	Bayaran modal · {0}
+Capital payment	Bayaran modal
+{0} · Capital payment	{0} · Bayaran modal
+Method not set	Cara bayar belum ditetapkan
+{0} · Method not set	{0} · Cara bayar belum ditetapkan
+no receipt yet	belum ada resit
+{0} receipt(s)	{0} resit
+Total capital paid in	Jumlah modal dibayar
+No capital payments recorded yet.	Belum ada bayaran modal direkodkan.
++ Record a capital payment	+ Rekod bayaran modal
+Record a capital payment	Rekod bayaran modal
+Record payment	Rekod bayaran
+Capital payment recorded	Bayaran modal direkodkan
+Capital payment deleted	Bayaran modal dipadam
+Amount (RM)	Jumlah (RM)
+Date paid	Tarikh dibayar
+How it was paid	Cara dibayar
+How paid	Cara dibayar
+e.g. Bank ref, which account it went into	cth. No. rujukan bank, akaun mana ia masuk
+Then add the bank slip or receipt on the next screen. Capital paid in and every partner's share are recalculated.	Kemudian tambah slip bank atau resit di skrin seterusnya. Modal dibayar dan bahagian setiap rakan kongsi dikira semula.
+Capital paid in and every partner's share are recalculated from these payments.	Modal dibayar dan bahagian setiap rakan kongsi dikira semula daripada bayaran ini.
+Recorded by	Direkod oleh
+Edit this payment	Ubah bayaran ini
+Delete this payment	Padam bayaran ini
+Delete {0}?	Padam {0}?
+{0} is taken off {1}'s capital, with its receipts. This cannot be undone.	{0} ditolak daripada modal {1}, bersama resitnya. Ini tidak boleh dibatalkan.
+Bank slip & receipt	Slip bank & resit
+Bank transfer	Pindahan bank
+Cash	Tunai
+Cheque	Cek
+DuitNow / QR	DuitNow / QR
+Other	Lain-lain
+First capital payment (RM)	Bayaran modal pertama (RM)
+Optional. Recorded as a capital payment dated today; add more on the partner page.	Pilihan. Direkod sebagai bayaran modal bertarikh hari ini; tambah lagi di halaman rakan kongsi.
+Capital is the total of the capital payments. Record a capital payment instead.	Modal ialah jumlah bayaran modal. Rekod bayaran modal sebagai ganti.
+Tap a category to see the purchases, jobs and expenses in it.	Ketik kategori untuk melihat pembelian, kerja dan perbelanjaan di dalamnya.
+{0} record(s)	{0} rekod
+paid by {0}	dibayar oleh {0}
+Tap a category to rename it. Its jobs and purchases follow the new name.	Ketik kategori untuk menukar namanya. Kerja dan pembelian di bawahnya ikut nama baharu.
+Edit {0}	Ubah {0}
+used by the app, cannot be renamed	digunakan oleh aplikasi, tidak boleh ditukar nama
+Used {0} time(s). Those jobs and purchases are renamed with it. The group stays {1} because it is already used.	Digunakan {0} kali. Kerja dan pembelian itu ditukar nama sekali. Kumpulan kekal {1} kerana sudah digunakan.
+Category saved	Kategori disimpan
+That category already exists.	Kategori itu sudah wujud.
+{0} is used by the app itself, so it can't be removed.	{0} digunakan oleh aplikasi sendiri, jadi tidak boleh dibuang.
+This category is already used, so its group cannot change. You can still rename it.	Kategori ini sudah digunakan, jadi kumpulannya tidak boleh ditukar. Namanya masih boleh ditukar.
+{0} is used by the app itself and cannot be renamed	{0} digunakan oleh aplikasi sendiri dan tidak boleh ditukar nama
+Only the admin partner can change categories	Hanya rakan kongsi admin boleh mengubah kategori
