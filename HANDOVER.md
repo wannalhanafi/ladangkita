@@ -41,7 +41,7 @@ Paste this into the new chat. The SQL files and the Edge Function are in this pr
 - Publishable (anon) key: `sb_publishable_y5HDaAXZNckU9zDa5sNueA_CQOiPfxs` (safe inside the app; never share the secret / service_role key)
 - **Supabase connector is connected** (signed in via GitHub). Claude applies SQL and deploys Edge Functions through it (WanZ approves when Supabase asks; the approval question times out after 2 minutes if not answered – then wait for WanZ to say go); the chat's own workspace cannot reach supabase.co.
 - Auth: email sign-in code, **8 digits** (config.js `codeLength: 8`). Email templates show `{{ .Token }}`. Site URL https://ladangkita.pages.dev. Built-in Supabase email sender: only a few emails per hour – set up custom SMTP before partners join (also needed for the weekly backup email, not built yet).
-- Migrations applied: 01_schema, 02_security, 03_seed, 04_tighten_functions, 05_jobs_payments, 06_partner_unlink_and_photos, 07_sales_receipts, 08_expense_claims, 09_timezone, 10_push_notifications, 11_map, 12_settings_reminders (members.notify, plantations.rent_due_on, claims_notify trigger, pg_cron + lk_daily_ping schedule), 13_attachment_names (attachments.file_name). Edge Function: notify-alert (v2).
+- Migrations applied: 01_schema, 02_security, 03_seed, 04_tighten_functions, 05_jobs_payments, 06_partner_unlink_and_photos, 07_sales_receipts, 08_expense_claims, 09_timezone, 10_push_notifications, 11_map, 12_settings_reminders (members.notify, plantations.rent_due_on, claims_notify trigger, pg_cron + lk_daily_ping schedule), 13_attachment_names (attachments.file_name), 14_capital_and_categories (capital_payments table + trigger keeping members.capital = sum; capital can no longer be changed directly; rename_cost_category() renames on jobs, purchases, contractor work types). Edge Function: notify-alert (v2).
 - Security advisor: expected warnings only (helper functions and withdraw_claim callable by signed-in users – they check inside; app_secrets has no policies on purpose). Members may edit their own row (notify), but a trigger stops non-admins changing role, capital or active.
 
 ## Status (25 Nov 2026)
@@ -56,6 +56,13 @@ Paste this into the new chat. The SQL files and the Edge Function are in this pr
 - Decision: the client will be an **admin partner too**; WanZ stays admin; **WanZ adds the client himself** on ☰ Rakan Kongsi (name, email, capital, admin). Both use the app at the same time for monitoring and corrections.
 - Client guide in Malay (Claude Doc): **Panduan LadangKita untuk Kebun Nenas** https://claude.ai/artifact/K1qiTqiw24fHFq3dmAxLJ8 (getting started, screens, daily tasks, first things to complete, offline/reports/help, first-week checklist). WanZ shares it or exports it as PDF for WhatsApp.
 - Risk to watch: the built-in Supabase email sender only sends a few sign-in emails per hour. Fine for one client signing in once; set up a custom email sender before more partners join.
+
+## Client feedback round 1 (14 Dec 2026) – done and live
+- Settings → Cost categories: admin taps a name to rename (and change group if unused). 'Upah Lain-lain' and 'Perbelanjaan Rakan Kongsi' are fixed (the app relies on them).
+- Finance → "Where the money went": tap a category to expand its purchases/jobs/expenses (`costItems()`, `spendOpen`), each linking to its page.
+- Capital payments: `D.caps`, refs CP-001…, partner page section "Capital payments" (+ Excel/PDF `SPEC.capital(m)`), page `#cap-CP-xxx` with bank slip/receipt (`attachBox('capital')`), admin edit/delete. Dashboard button now records a capital payment. Existing capital became one opening record per partner (nasirsh CP-001 RM 4,400) for the client to edit or split.
+- Fixed: Private details showed "[object HTMLDivElement]"; "Enter price" pill overlapped the For column; textarea placeholders now translated.
+- sw.js cache lk-app-v10.
 
 ## Next steps
 1. WanZ keeps testing on his iPhone and reports gaps (like the alert-page exit and the Agencies page).
